@@ -1,0 +1,176 @@
+<div align="center">
+  <img src="docs/images/logo.png" alt="DBdrag Racing" width="720">
+
+  <h1>Old hardware. New competition.</h1>
+
+  <p><strong>Linux-compatible software for old TERM-LAB (PCMCIA-based) competition measurement equipment.</strong></p>
+
+  <p>
+    <img src="https://img.shields.io/badge/platform-Linux-f4ff00?style=flat-square&labelColor=101822" alt="Linux">
+    <img src="https://img.shields.io/badge/interface-native%20Python%20%2B%20Tk-f4ff00?style=flat-square&labelColor=101822" alt="Native Python and Tk">
+    <img src="https://img.shields.io/badge/hardware-PCMCIA-f4ff00?style=flat-square&labelColor=101822" alt="PCMCIA hardware">
+  </p>
+
+  <p><a href="#the-interface">Interface</a> · <a href="#get-running">Get running</a> · <a href="#competition-day">Competition day</a> · <a href="#project-status">Project status</a></p>
+</div>
+
+---
+
+Keep the original interface box and pressure sensors. Bring the measurement desk and audience display to Linux.
+
+DBdrag Racing combines native PCMCIA acquisition, SPL measurement, spectrum analysis and competition control in a dark interface with bright yellow digital readouts. It runs natively on Linux.
+
+> This is an independent project. It is not affiliated with, endorsed by, or sponsored by TERM-LAB, its rights holders or the manufacturers of the supported hardware. Product names and trademarks belong to their respective owners and are used solely to identify compatible equipment.
+
+## The interface
+
+### Built for the audience
+
+A detachable **Audience display** puts the score, frequency, competitor and system details on a second screen. Run one lane, two lanes side by side, or separate lane windows. Each window has independent fullscreen control.
+
+![Two-lane audience display with fictional competitors and synthetic scores](docs/images/audience-display.png)
+
+### Everything the judge needs
+
+Start rounds, watch both lanes, manage competitors and review completed runs from the laptop. Opponents stay grouped together in the results table.
+
+![Competition desk showing fictional competitors and grouped demo results](docs/images/competition-desk.png)
+
+### Deathmatch results
+
+When the timed round ends, the higher peak SPL wins. The audience display automatically reveals **WINNER** and **DEFEATED** with a four-second animated introduction, each competitor’s name, peak SPL and its associated frequency. Show both results side by side or send each lane to a separate fullscreen display. Equal peaks produce a **DRAW**; incomplete or invalid rounds produce **NO RESULT**.
+
+![Deathmatch WINNER and DEFEATED audience screens with fictional competitors and synthetic scores](docs/images/deathmatch-results.png)
+
+### See the measurement
+
+One-decimal SPL readouts, independent scopes and low-frequency spectra share the measurement workspace. The RTA workspace shows one selected microphone channel at a time.
+
+![SPL workspace with synthetic pressure signals](docs/images/measurement.png)
+
+<details>
+<summary><strong>View the RTA workspace</strong></summary>
+
+![Single-channel RTA workspace with synthetic input](docs/images/rta.png)
+
+</details>
+
+*All screenshots show the actual application with synthetic measurements and fictional competitors, systems and events. They are demonstrations, not recorded competition results.*
+
+## What it does
+
+| Measurement | Competition | Audience |
+| --- | --- | --- |
+| Two pressure inputs with individual K-factors | One- or two-lane rounds | Detachable, independent windows |
+| SPL and dominant frequency | SPL peak, timed average and Deathmatch | Large yellow digital SPL and Hz |
+| Scope and spectrum views | Historical dB Drag / Bass Race presets | Optional GET READY countdown |
+| Peak hold, freeze and automatic peak clearing | Grouped run history, DQ, restore and rerun | WINNER / DEFEATED result animations |
+| Selectable 1 / 2 / 5 / 10 / 15 Hz display refresh | Export one competitor, one run or all results | Optional idle results list |
+| Single-channel RTA and 30-band input view | New rounds without clearing saved results | Independent fullscreen on each screen |
+
+Display refresh controls presentation only. Acquisition, peak tracking and scoring continue between screen updates. Try **2 updates per second** for calmer digits.
+
+## Competition modes
+
+| Mode | Scoring |
+| --- | --- |
+| **SPL peak** | Highest SPL recorded during the round. |
+| **Timed average** | Average of the supplied SPL readings over the round. |
+| **Deathmatch** | Two competitors, one timed round: the higher peak SPL wins, followed by automatic audience result animations. |
+| **dB Drag (2005)** | Historical peak-SPL preset. |
+| **Bass Race (2005)** | Historical average-SPL preset with class-ceiling disqualification. |
+
+Historical presets implement selected older rules and are not certified for current competition rules. The optional **10-second GET READY countdown** precedes scoring; measurements during the countdown do not count toward the round.
+
+## Hardware
+
+Developed and tested with the original **PCMCIA-based TERM-LAB interface**, ComputerBoards **PC-CARD DAS16/16** (`01c5:0038`) and a Getac B300 running Ubuntu. This is not a USB TERM-LAB driver and does not claim compatibility with later interfaces.
+
+The tested box has four rear RJ45 pressure-sensor ports and two front balanced RTA connectors. The current app presents two pressure channels and one selected RTA channel. Hardware details and DKMS installation are in [driver/README.md](driver/README.md).
+
+## Get running
+
+Use Python 3.10 or newer, Tkinter, a C compiler and Linux Comedi support. NumPy is required for FFT and window processing. The target kernel needs the Comedi PCMCIA infrastructure and matching headers to build the driver.
+
+On Ubuntu/Debian, install the application dependencies:
+
+```sh
+sudo apt update
+sudo apt install git build-essential python3-tk python3-numpy dkms linux-headers-$(uname -r)
+git clone https://github.com/TheRealSirHaXalot/dbdragracing-termlab-linuxalternative.git ~/dbdrag-racing
+cd ~/dbdrag-racing
+make
+python3 dbdrag_racing.py
+```
+
+The interface opens without the card; live measurement requires the matching driver and connected hardware. Install the driver separately:
+
+```sh
+cd ~/dbdrag-racing/driver
+sudo ./install-dkms.sh
+```
+
+Stop measurement before changing a loaded driver. The installer does not unload a driver already in use; reboot after the initial installation to load it. See the [driver notes](driver/README.md) for kernel and module-signing details.
+
+In the app, enter each sensor's own label value under **Tools → Sensor calibration**. Calibration and event settings are created locally; no other machine's settings are bundled.
+
+Optional desktop launcher and graphical-session service:
+
+```sh
+cd ~/dbdrag-racing
+./packaging/install-user.sh
+```
+
+This installer expects the checkout at `~/dbdrag-racing` and enables the user service for the graphical session. Without it, launch the app directly with `python3 dbdrag_racing.py`.
+
+### Updating an earlier installation
+
+Stop the running application and disable its previous user service before enabling the renamed `dbdrag-racing.service`. The application now uses `~/.config/dbdrag-racing` for sensor settings and competition history, and `~/.local/state/dbdrag-racing` for logs (or the corresponding XDG directories).
+
+To copy existing settings and saved results from a previous configuration directory:
+
+```sh
+./packaging/install-user.sh --import-settings /path/to/previous/configuration-directory
+```
+
+The import preserves the source files and refuses to overwrite existing destination settings. Remove the previous desktop launcher manually. Before installing the renamed `dbdrag-racing-cb-das16` DKMS package, remove any earlier custom DKMS package for this same module; check `dkms status`. The kernel module name remains `cb_das16_cs`.
+
+## Competition day
+
+1. Open **Competition desk** with **F6**. Enter the event, round, competitors, systems and classes.
+2. Choose a scoring mode, duration and lane count. Enable the optional 10-second countdown if wanted.
+3. Open **Audience display** with **F7**, move it to the audience monitor and press **F11**.
+4. Press **Start round**. Only the active round contributes scored readings; the countdown is excluded.
+5. Review the grouped results, export them, or use **New round** to prepare the next run. Rerunning preserves the original result.
+
+For a quick test outside competition, use **Start measurement** in the main window. It does not create a scored round.
+
+| Shortcut | Action |
+| --- | --- |
+| F6 | Competition desk |
+| F7 | Audience display |
+| F8 | Peak hold / live |
+| F9 | Freeze / release |
+| Ctrl+K | Clear peaks |
+| F11 / Escape | Enter / leave fullscreen |
+
+Completed history currently retains up to **100 rounds** locally. Export results regularly for long-term event archives. Clear-list and result amendments are operator actions; they do not alter raw measurements. Exports support CSV and JSON.
+
+## Project status
+
+**Available:** PCMCIA acquisition, two-channel SPL measurement, peak-frequency tracking, oscilloscope and spectrum views, RTA input analysis, competition control and audience displays.
+
+**In development:** audio-generator output, generator-driven response measurement and calibrated RTA scoring.
+
+RTA input levels are displayed in **dBFS**. Absolute calibration and broader hardware validation remain in progress. The software is not certified for official competition use; historical scoring presets do not establish compliance with current competition rules.
+
+## Repository contents
+
+Linux application, PCMCIA driver, hardware capture helper, installation files and interface assets.
+
+## License
+
+- **Application and capture helper:** [GPL-3.0-or-later](LICENSE).
+- **PCMCIA driver:** [GPL-2.0-or-later](LICENSES/GPL-2.0-or-later.txt).
+
+See [NOTICE.md](NOTICE.md) for third-party and artwork notices.

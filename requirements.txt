@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Required numerical backend (NumPy FFT and standard windows).
+numpy>=1.24

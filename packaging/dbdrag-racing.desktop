@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=DBdrag Racing
+Comment=SPL measurement and competition desk
+Exec=systemctl --user start dbdrag-racing.service
+Icon=applications-science
+Terminal=false
+Categories=Science;Education;

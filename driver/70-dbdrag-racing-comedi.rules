@@ -1,0 +1,2 @@
+# Seat access only for the owner's PC-CARD DAS16/16 model.
+SUBSYSTEM=="comedi", KERNEL=="comedi[0-9]*", SUBSYSTEMS=="pcmcia", ATTRS{manf_id}=="0x01c5", ATTRS{card_id}=="0x0038", TAG+="uaccess"
