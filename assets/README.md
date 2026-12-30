@@ -4,6 +4,8 @@
 
 The README logo uses the same artwork. Interface screenshots in `docs/images/` show the actual UI with synthetic measurements and fictional competitors, systems and events. They contain no live competition records or machine-specific calibration data.
 
+`docs/images/car-bass-peak.png` and `car-bass-sweep.png` show the actual RTA controls with synthetic bass data at the documented FFT resolution. `car-placement-comparison.png` is a separate illustrative chart, not an application screenshot or measured vehicle result.
+
 `icons/` contains the compact yellow pulse and white racing-stripe desktop emblem at standard sizes from 16 to 512 pixels. The desktop installer registers it as `dbdrag-racing` in the user's icon theme.
 
 `wallpapers/` contains three landscape desktop backgrounds at 1672 × 941 pixels:

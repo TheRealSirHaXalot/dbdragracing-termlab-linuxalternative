@@ -11,7 +11,7 @@
     <img src="https://img.shields.io/badge/hardware-PCMCIA-f4ff00?style=flat-square&labelColor=101822" alt="PCMCIA hardware">
   </p>
 
-  <p><a href="#the-interface">Interface</a> · <a href="#get-running">Get running</a> · <a href="#competition-day">Competition day</a> · <a href="#project-status">Project status</a></p>
+  <p><a href="#the-interface">Interface</a> · <a href="#get-running">Get running</a> · <a href="#designing-a-bass-system-in-the-car">Bass system design</a> · <a href="#competition-day">Competition day</a> · <a href="#project-status">Project status</a></p>
 </div>
 
 ---
@@ -67,6 +67,7 @@ One-decimal SPL readouts, independent scopes and low-frequency spectra share the
 | Peak hold, freeze and automatic peak clearing | Grouped run history, DQ, restore and rerun | WINNER / DEFEATED result animations |
 | Selectable 1 / 2 / 5 / 10 / 15 Hz display refresh | Export one competitor, one run or all results | Optional idle results list |
 | Single-channel RTA and 30-band input view | New rounds without clearing saved results | Independent fullscreen on each screen |
+| Adjustable sine sweeps, retained response peaks and CSV export | | |
 
 Display refresh controls presentation only. Acquisition, peak tracking and scoring continue between screen updates. Try **2 updates per second** for calmer digits.
 
@@ -157,11 +158,66 @@ The spectrum-and-scope layout is useful with shorter FFTs for faster updates. Us
 
 For sweeps, slower sweeps and shorter FFT windows reduce frequency smearing; longer FFTs improve low-frequency resolution. The retained curve is the maximum measured input spectrum, including room response, microphone response and noise. It is not an absolute SPL calibration or a normalized transfer function.
 
-**Finding a strong bass response:** with measurement and output stopped, choose **F5 → Sweep → Bass resonance preset** for a 20–100 Hz, 60-second logarithmic sweep and a 32768-sample Hann FFT. The **Peak response** readout gives the strongest retained frequency and its dBFS level; an amber vertical marker identifies it on the spectrum. Peak search is limited to the swept range, so unrelated high-frequency noise cannot win. Frequency precision depends on FFT bin spacing (about 1.53 Hz at 50 kHz with this preset). Check nearby fixed tones to refine the result. This identifies the strongest measured speaker/system/cabin response at the microphone position; it does not isolate the car's natural resonance or measure air velocity.
+The **Peak response** readout gives the strongest retained frequency and its dBFS level; an amber vertical marker identifies it on the spectrum. Peak search is limited to the swept range. See the practical [bass system design workflow](#designing-a-bass-system-in-the-car) below.
 
 ![Sweep controls with a synthetic response curve](docs/images/rta-sweep.png)
 
 ![Retained amber spectrum peaks over the yellow live spectrum, using synthetic data](docs/images/rta-sweep-peaks.png)
+
+## Designing a bass system in the car
+
+**Scenario: compare two possible subwoofer positions before committing to an installation.** You want to find where bass builds up at the driver's seat, identify weak regions, and check whether a placement change improves the useful bass range. Vehicle acoustics, enclosure and placement all contribute; there is no universally best position. [Rockford Fosgate's placement guide](https://blog.rockfordfosgate.com/car-audio/what-is-the-best-position-for-a-subwoofer-in-a-car/) also recommends comparing positions in the actual vehicle.
+
+### Connect and make the test repeatable
+
+```text
+PC headphone / line output → sound-system input → amplifier → subwoofer
+                                                               ↓ sound
+PC ← PCMCIA interface box ← selected front RTA input ← microphone
+```
+
+Use the direct PC output path; passing audio from the box's Line In to Generator Out is not an established connection. For a listening-seat comparison, support the microphone at ear height and keep its position and orientation fixed throughout each sweep. Keep seat position, doors/windows, occupants, crossover/EQ settings, PC volume and amplifier gain consistent between runs. A changed source or microphone position changes the measured response. [REW's measurement introduction](https://www.roomeqwizard.com/help/help_en-GB/html/gettingstarted.html) explains this position dependence.
+
+### Find a candidate peak, then compare
+
+1. **Check the input.** Select the connected front RTA channel. Inspect the background spectrum with generator output off. Start at a low output level, within the subwoofer/enclosure's usable range; ensure the response is above background noise and the input is not clipping. Keep speaker-protection filters enabled. Stop if the speaker distorts or the input clips.
+2. **Load the bass preset.** With measurement and output stopped, open **F5 → Sweep → Bass resonance preset**. This selects **20–100 Hz**, **60 seconds**, logarithmic spacing and a **32768-sample Hann FFT**. Adjust the range if the system cannot safely reproduce its endpoints. Set the Generator level slider before starting; it locks during the sweep.
+3. **Run placement A.** Press **Start sweep**. Capture starts if needed. The yellow trace shows live input; amber retains the highest analyzed value in each frequency bin. Output stops automatically, and **Peak response** reports the strongest retained bin in the swept range.
+4. **Verify, don't just accept a maximum.** Repeat without changing the setup. A repeatable peak near, for example, **50 Hz** is a candidate for closer investigation. Compare nearby fixed sine tones with the same level and analysis settings. If repeating or slowing the sweep substantially changes the result, investigate noise, clipping, gain changes or measurement settings first.
+5. **Save and compare placement B.** Export A with **Export peak curve…**, record its settings and microphone position, move only the enclosure, then repeat with identical gains. Use distinct filenames such as `placement-a.csv` and `placement-b.csv`. Compare those files outside the app; saved high-resolution A/B overlays are not implemented yet. The existing reference feature compares **30-band** measurements and is best used with steady broadband excitation, not a single instant of a sweep.
+
+Keep the same excitation level for comparisons. Adequate signal-to-noise ratio and unclipped input are prerequisites for useful response measurements; see [REW's measurement guidance](https://www.roomeqwizard.com/help/help_en-GB/html/makingmeasurements.html).
+
+![Bass sweep controls and retained peak readout in the actual application, with synthetic demonstration data](docs/images/car-bass-sweep.png)
+
+![Retained bass-response peak and frequency marker in the actual application, with synthetic demonstration data](docs/images/car-bass-peak.png)
+
+### Use the result for the right design decision
+
+For maximum output at one fixed measurement position, a repeatable peak helps identify frequencies to investigate. For a music system, the tallest peak alone is a poor target: compare the usable bass range and check additional listening positions. Keep the microphone still for each sweep and save each position separately; peak-holding several positions together is **not** a spatial average. Vehicle tuning also includes crossover integration, time alignment and EQ, as covered in [Audiotec Fischer's DSP setup guide](https://www.audiotec-fischer.de/media/pdf/d3/47/70/ATF_Sound_Tuning_Magazine-DSP_Setup_Guide_Vol1_web.pdf).
+
+![Illustrative comparison showing why a higher narrow peak need not mean a better bass response](docs/images/car-placement-comparison.png)
+
+*The comparison above uses synthetic curves to explain the decision. It is not a measured vehicle result or an in-app overlay.*
+
+**What this measurement means:** the retained curve includes the speaker, enclosure, electronics, cabin, microphone and noise. It does not isolate the car's natural resonance, determine the enclosure's tuning frequency, measure air velocity or produce calibrated RTA dB SPL. An uncorrected microphone can also shape the apparent peak. Driver/enclosure characterization needs additional methods; [impedance measurement](https://www.roomeqwizard.com/help/help_en-GB/html/impedancemeasurement.html) is a separate measurement, not a feature of this app.
+
+At 50 kHz, the bass preset's bin spacing is approximately **1.53 Hz**. That is not a guarantee of resonance-frequency accuracy: the tone moves during each FFT frame, and windowing and off-bin tones affect peak height. The sweep/peak trace is a reconnaissance tool, not a deconvolved frequency response. [REW's spectrum documentation](https://www.roomeqwizard.com/help/help_en-GB/html/spectrum.html) explains the FFT/window trade-offs.
+
+### What would make this a fuller design tool?
+
+The following are **future work**, not current capabilities:
+
+| Priority | Addition | Purpose |
+| --- | --- | --- |
+| 1 | Named sweep records, settings/position metadata and A/B overlays | Compare installation changes without losing the earlier curve or its context. |
+| 2 | Stepped-tone acquisition with settling time and fundamental-band measurement | Reduce moving-tone smearing and make level comparisons more dependable. |
+| 3 | Background-noise capture, clipping history and measurement-quality flags | Distinguish an excited response from noise, overload or an incomplete run. |
+| 4 | Microphone frequency-response and input-level calibration | Correct microphone coloration and support meaningful absolute RTA levels. |
+| 5 | Multiple-position power averaging | Assess a listening area rather than select the loudest reading from each position. |
+| 6 | Timing-aware impulse/decay measurement | Investigate ringing and integration; a retained magnitude peak cannot show decay time. |
+
+Impulse-response and decay analysis require a different measurement pipeline, not just a new plot of the current peak curve. [REW's waterfall documentation](https://www.roomeqwizard.com/help/help_en-GB/html/graph_waterfall.html) describes the time information those measurements use.
 
 ## Competition day
 
@@ -186,7 +242,7 @@ Completed history currently retains up to **100 rounds** locally. Export results
 
 ## Project status
 
-**Available:** PCMCIA acquisition, two-channel SPL measurement, peak-frequency tracking, oscilloscope and spectrum views, PCMCIA or soundcard RTA input, a six-waveform audio generator, stored-reference response comparison, competition control and audience displays.
+**Available:** PCMCIA acquisition, two-channel SPL measurement, peak-frequency tracking, oscilloscope and spectrum views, PCMCIA or soundcard RTA input, a six-waveform audio generator with level slider, logarithmic/linear sine sweeps, retained spectrum peaks and bounded peak-response readout, CSV curve export, stored-reference comparison, competition control and audience displays.
 
 **In development:** calibrated microphone SPL, RTA quality scoring and broader physical validation.
 
