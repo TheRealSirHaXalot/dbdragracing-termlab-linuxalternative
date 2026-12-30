@@ -7,7 +7,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog
 
-from audio_generator import GeneratorSettings, WAVEFORMS, ROUTES, output_devices
+from audio_generator import GeneratorSettings, SweepSettings, WAVEFORMS, ROUTES, output_devices
 from rta_response import FFT_SIZES, WINDOWS, signature, validate
 
 
@@ -22,6 +22,9 @@ class RTATools(tk.Toplevel):
         self.bind('<Escape>',lambda event:self.dismiss())
         self._after=None
         self._signal_after=None
+        self._sweep_after=None
+        self._sweep_waiting=False
+        self._sweep_finished=False
         style=ttk.Style(self)
         style.configure('RTA.TNotebook',background='#111923',borderwidth=0)
         style.configure('RTA.TNotebook.Tab',background='#243243',foreground='#91a5b8',padding=(10,6))
@@ -77,12 +80,41 @@ class RTATools(tk.Toplevel):
         self.on_button=ttk.Button(buttons,text='Output ON',style='Accent.TButton',command=self.output_on)
         self.on_button.pack(side='left')
         ttk.Button(buttons,text='Apply signal',command=lambda:self.output_on(start=False)).pack(side='left',padx=5)
-        ttk.Button(buttons,text='Output OFF',command=app.generator.stop).pack(side='left')
+        ttk.Button(buttons,text='Output OFF',command=self.stop_sweep).pack(side='left')
         self.output_status=tk.StringVar(value='Output OFF')
         ttk.Label(buttons,textvariable=self.output_status).pack(side='right',padx=(12,0))
         self.error=tk.StringVar()
         ttk.Label(body,textvariable=self.error,foreground='#ff7777',wraplength=560).grid(row=9,column=0,columnspan=2,sticky='w')
         self.options={key:tk.StringVar(value=str(value)) for key,value in app.rta_options.items()}
+        body=ttk.Frame(notebook,padding=14)
+        notebook.add(body,text='Sweep')
+        body.columnconfigure(1,weight=1)
+        ttk.Label(body,text='FREQUENCY SWEEP',foreground='#f4ff00',font=('DejaVu Sans',12,'bold')).grid(row=0,column=0,columnspan=2,sticky='w')
+        ttk.Label(body,text='One sine sweep through the selected frequency range.\nUses the Generator tab’s level, channels and ALSA output device.',font=('DejaVu Sans',9)).grid(row=1,column=0,columnspan=2,sticky='w',pady=(6,10))
+        stored=app.sensor_settings.get('generator_sweep',{})
+        try:sweep=SweepSettings(**stored).validated()
+        except (ValueError,TypeError):sweep=SweepSettings()
+        self.sweep_start=tk.StringVar(value=str(sweep.start_hz))
+        self.sweep_end=tk.StringVar(value=str(sweep.end_hz))
+        self.sweep_duration=tk.StringVar(value=str(sweep.duration_s))
+        self.sweep_spacing=tk.StringVar(value=sweep.spacing)
+        self._entry(body,2,'Start frequency (Hz)',self.sweep_start)
+        self._entry(body,3,'End frequency (Hz)',self.sweep_end)
+        self._entry(body,4,'Duration (seconds)',self.sweep_duration)
+        self._combo(body,5,'Frequency spacing',self.sweep_spacing,('Logarithmic','Linear'))
+        actions=ttk.Frame(body);actions.grid(row=6,column=0,columnspan=2,sticky='ew',pady=10)
+        self.sweep_button=ttk.Button(actions,text='Start sweep',style='Accent.TButton',command=self.start_sweep)
+        self.sweep_button.pack(side='left')
+        ttk.Button(actions,text='Stop sweep',command=self.stop_sweep).pack(side='left',padx=5)
+        self.sweep_status=tk.StringVar(value='Ready · Output OFF until Start sweep is pressed')
+        ttk.Label(body,textvariable=self.sweep_status,wraplength=550).grid(row=7,column=0,columnspan=2,sticky='w',pady=5)
+        self.sweep_meter=ttk.Progressbar(body,maximum=100,style='RTA.Horizontal.TProgressbar')
+        self.sweep_meter.grid(row=8,column=0,columnspan=2,sticky='ew',pady=5)
+        ttk.Checkbutton(body,text='Show retained spectrum peaks',variable=app.rta_show_peaks,command=app.redraw).grid(row=9,column=0,columnspan=2,sticky='w',pady=8)
+        actions=ttk.Frame(body);actions.grid(row=10,column=0,columnspan=2,sticky='ew')
+        ttk.Button(actions,text='Clear spectrum peaks',command=self.clear_spectrum_peaks).pack(side='left')
+        ttk.Button(actions,text='Export peak curve…',command=self.export_spectrum_peaks).pack(side='left',padx=5)
+        ttk.Label(body,text='Start sweep starts RTA capture if needed, clears previous peaks, and\nretains per-bin maxima before display refresh. Output stops at the end;\nthe peak curve remains until cleared or a new measurement starts.\nLonger sweeps and shorter FFT windows reduce sweep smearing.\nThis is a measured dBFS envelope, not a calibrated transfer function.',font=('DejaVu Sans',9)).grid(row=11,column=0,columnspan=2,sticky='w',pady=12)
         body=ttk.Frame(notebook,padding=14)
         notebook.add(body,text='Input')
         body.columnconfigure(1,weight=1)
@@ -104,7 +136,7 @@ class RTATools(tk.Toplevel):
             self.input_meters.append(meter);self.input_labels.append(text)
         ttk.Button(body,text='Apply input settings',command=self.apply_options).grid(row=14,column=1,sticky='e',pady=10)
         body=ttk.Frame(notebook,padding=14)
-        notebook.add(body,text='RTA analysis')
+        notebook.add(body,text='Analysis')
         body.columnconfigure(1,weight=1)
         ttk.Label(body,text='RTA ANALYSIS',foreground='#f4ff00',font=('DejaVu Sans',12,'bold')).grid(row=0,column=0,columnspan=2,sticky='w')
         self._combo(body,1,'FFT samples',self.options['fft_size'],FFT_SIZES)
@@ -126,7 +158,7 @@ class RTATools(tk.Toplevel):
         ttk.Button(presets,text='Fast spectrum · 1024 / Hamming',command=lambda:self.analysis_preset(False)).pack(side='left',padx=(0,5))
         ttk.Button(presets,text='30-band · 32768 / Hann',command=lambda:self.analysis_preset(True)).pack(side='left')
         body=ttk.Frame(notebook,padding=14)
-        notebook.add(body,text='Response reference')
+        notebook.add(body,text='Reference')
         body.columnconfigure(0,weight=1)
         actions=ttk.Frame(body);actions.grid(row=0,column=0,columnspan=2,sticky='ew',pady=(8,0))
         for index,(title,command) in enumerate((('Store reference',self.store_reference),('Clear reference',self.clear_reference),('Export CSV',self.export_response),('Save reference',self.save_reference),('Load reference',self.load_reference))):
@@ -226,8 +258,83 @@ class RTATools(tk.Toplevel):
             self.error.set('')
         except (ValueError,OSError,RuntimeError) as exc:self.error.set(str(exc))
 
+    def start_sweep(self):
+        try:
+            if self._sweep_waiting:raise ValueError('Sweep is already preparing')
+            if self.app.profile!='rta':raise ValueError('Select the RTA workspace before starting a sweep')
+            if self.app.generator.snapshot()[0]!='Off':raise ValueError('Turn generator output OFF before starting a sweep')
+            sweep=SweepSettings(float(self.sweep_start.get()),float(self.sweep_end.get()),
+                                float(self.sweep_duration.get()),self.sweep_spacing.get()).validated()
+            settings=GeneratorSettings('Sine',sweep.start_hz,float(self.level.get()),self.route.get(),
+                                       self.device.get(),int(self.rate.get())).validated()
+            if self.app.hold_modes['rta'].get()=='Freeze':raise ValueError('Release Freeze before starting a sweep')
+            if self._sweep_after is not None:
+                self.after_cancel(self._sweep_after);self._sweep_after=None
+            if not (self.app.worker and self.app.worker.is_alive()):self.app.start()
+            if not (self.app.worker and self.app.worker.is_alive()):raise ValueError('Unable to start RTA measurement')
+            import time
+            self._sweep_waiting=True
+            self._sweep_finished=False
+            self.sweep_status.set('Preparing · Waiting for a complete RTA frame…')
+            self._sweep_deadline=time.monotonic()+max(8,4*self.app.rta_options['fft_size']/self.app.rta_options['sample_rate_hz'])
+            self._pending_sweep=(settings,sweep)
+            self._await_sweep_input()
+        except (ValueError,OSError,RuntimeError) as exc:self.sweep_status.set(str(exc))
+
+    def _await_sweep_input(self):
+        import time
+        self._sweep_after=None
+        if not self._sweep_waiting:return
+        try:
+            if self.app.profile!='rta' or self.app.stop_event.is_set() or not (self.app.worker and self.app.worker.is_alive()):
+                raise ValueError('Sweep cancelled · RTA measurement stopped')
+            if self.app.latest and self.app.analysis:
+                settings,sweep=self._pending_sweep
+                self.app.rta_peaks.clear()
+                self.app.rta_peaks.set_recording(True)
+                self.app.rta_show_peaks.set(True)
+                self.app.generator.start_sweep(settings,sweep)
+                self._sweep_waiting=False
+                self.app.sensor_settings['generator_sweep']=asdict(sweep)
+                import sensor_config
+                try:sensor_config.save(self.app.sensor_settings)
+                except OSError:self.note.set('Sweep running; settings could not be saved')
+                self.sweep_status.set('Sweeping…')
+                return
+            if time.monotonic()>self._sweep_deadline:raise ValueError('No complete RTA frame · Check input and start measurement again')
+            self._sweep_after=self.after(100,self._await_sweep_input)
+        except (ValueError,OSError,RuntimeError) as exc:
+            self._sweep_waiting=False
+            self.sweep_status.set(str(exc))
+
+    def stop_sweep(self):
+        self._sweep_waiting=False
+        if self._sweep_after is not None:
+            self.after_cancel(self._sweep_after);self._sweep_after=None
+        self.app.generator.stop()
+        self.app.rta_peaks.set_recording(False)
+        self._sweep_finished=True
+        self.sweep_status.set('Sweep stopped · Retained peaks preserved')
+
+    def clear_spectrum_peaks(self):
+        self.app.rta_peaks.clear()
+        self.app.rta_peaks.set_recording(True)
+        self.app.redraw()
+        self.note.set('Spectrum peaks cleared; new input frames will be retained')
+
+    def export_spectrum_peaks(self):
+        if not self.app.latest:self.note.set('Start RTA measurement first');return
+        channel=sorted(self.app.latest['channels'])[self.app.rta_channel.get()-1]
+        filename=filedialog.asksaveasfilename(parent=self,defaultextension='.csv',filetypes=[('Spectrum peaks','*.csv')])
+        if not filename:return
+        try:self.app.rta_peaks.export_csv(filename,channel)
+        except (ValueError,OSError) as exc:self.note.set(str(exc))
+        else:self.note.set('Retained spectrum peak curve exported in dBFS')
+
     def apply_options(self):
         try:
+            if self._sweep_waiting or self.app.generator.snapshot()[0]!='Off' and self.app.generator.sweep_progress() is not None:
+                raise ValueError('Stop the sweep before changing RTA settings')
             if self.app.worker and self.app.worker.is_alive():
                 raise ValueError('Stop measurement before applying RTA settings')
             options=validate({key:(int(value.get()) if key in ('fft_size','sample_rate_hz') else value.get() if key in ('window','trigger','input_source','input_device','amplitude_scale','frequency_scale','decay_mode','view_mode') else float(value.get()))
@@ -238,6 +345,7 @@ class RTATools(tk.Toplevel):
             self.app.sensor_settings=updated
             self.app.rta_options=options
             self.app.rta_decay.clear()
+            self.app.rta_peaks.clear()
             self.app.arrange_rta_layout()
             self.app.rta_difference.set(False)
             self.app.arrange_rta_layout()
@@ -315,6 +423,23 @@ class RTATools(tk.Toplevel):
         self.output_status.set('Output '+state.upper())
         self.on_button.configure(state='disabled' if state!='Off' else 'normal')
         if error:self.error.set(error)
+        progress=self.app.generator.sweep_progress()
+        self.sweep_button.configure(state='disabled' if self._sweep_waiting or state!='Off' else 'normal')
+        if progress is not None and not self._sweep_waiting:
+            self.sweep_meter['value']=progress['fraction']*100
+            if state in ('Starting','On'):
+                self.sweep_status.set(f'Sweeping · {progress["frequency_hz"]:.1f} Hz · {progress["elapsed_s"]:.1f} s')
+                if self.app.profile!='rta' or self.app.stop_event.is_set():self.stop_sweep()
+            elif state=='Off' and not self._sweep_finished:
+                self._sweep_finished=True
+                if progress['completed'] and not error:
+                    # Allow the final acoustic samples to reach an FFT frame.
+                    delay=int(1000*(self.app.rta_options['fft_size']/self.app.rta_options['sample_rate_hz']+.25))
+                    self._sweep_after=self.after(delay,self.finish_sweep)
+                    self.sweep_status.set('Sweep complete · Capturing final response…')
+                else:
+                    self.app.rta_peaks.set_recording(False)
+                    self.sweep_status.set('Sweep stopped · '+(error or 'Retained peaks preserved'))
         payload=self.app.hold_payload['rta'] or {}
         results=list(sorted(payload.get('display',{}).items())) if self.app.profile=='rta' else []
         for index,(meter,label) in enumerate(zip(self.input_meters,self.input_labels)):
@@ -331,10 +456,19 @@ class RTATools(tk.Toplevel):
         except ValueError as exc:self.input_status.set(str(exc))
         self._after=self.after(250,self.poll)
 
+    def finish_sweep(self):
+        self._sweep_after=None
+        self.app.rta_peaks.set_recording(False)
+        self.sweep_status.set('Sweep complete · Output OFF · Peak curve retained')
+        self.app.redraw()
+
     def dismiss(self):
         self.withdraw()
 
     def destroy(self):
+        if self._sweep_after is not None:
+            try:self.after_cancel(self._sweep_after)
+            except tk.TclError:pass
         if self._signal_after is not None:
             try:self.after_cancel(self._signal_after)
             except tk.TclError:pass

@@ -92,7 +92,7 @@ class DBdragRacing(tk.Tk):
         self.fullscreen = tk.BooleanVar(value=False)
         self.fullscreen_label = tk.StringVar(value='Fullscreen')
         from audio_generator import GeneratorOutput, GeneratorSettings
-        from rta_response import validate, ResponseReference, DisplayDecay
+        from rta_response import validate, ResponseReference, DisplayDecay, SpectrumPeaks
         self.generator=GeneratorOutput()
         try:self.generator.configure(GeneratorSettings(**self.sensor_settings.get('generator',{})))
         except (ValueError,TypeError):pass
@@ -100,6 +100,9 @@ class DBdragRacing(tk.Tk):
         except (ValueError,TypeError):self.rta_options=validate({})
         self.rta_reference=ResponseReference()
         self.rta_decay=DisplayDecay()
+        self.rta_peaks=SpectrumPeaks()
+        self.rta_frozen_peaks={}
+        self.rta_show_peaks=tk.BooleanVar(value=False)
         self.rta_difference=tk.BooleanVar(value=False)
         self.rta_tools_window=None
         self.generator_status=tk.StringVar(value='Generator OFF')
@@ -301,6 +304,8 @@ class DBdragRacing(tk.Tk):
         if mode=='Freeze' and previous!='Freeze':
             self.pre_freeze_modes[profile]=previous
             self.frozen_scopes[profile]=self.scope_display
+            if profile=='rta' and self.latest:
+                self.rta_frozen_peaks={c:self.rta_peaks.snapshot(c) for c in self.latest['channels']}
         elif mode!='Freeze':self.frozen_scopes[profile]=None
         if mode=='Peak hold' and previous not in ('Peak hold','Freeze'):processor.clear()
         processor.set_mode(mode)
@@ -328,6 +333,10 @@ class DBdragRacing(tk.Tk):
     def clear_holds(self):
         self.hold_processors[self.profile].clear()
         self.hold_payload[self.profile]=self.hold_processors[self.profile].snapshot()
+        if self.profile=='rta':
+            self.rta_peaks.clear()
+            self.rta_peaks.set_recording(True)
+            self.rta_frozen_peaks={}
         self.redraw()
         return 'break'
 
@@ -752,14 +761,18 @@ class DBdragRacing(tk.Tk):
             if self.profile=='pressure' and (first!=0 or gain!=1 or rate!=3072 or reference!='diff'):
                 raise ValueError('SPL requires ADC 0–5, range 1 (+/-5 V), 3072 total samples/s and differential reference. Select the SPL tab to restore these settings.')
             pressure_processor=PressureProcessor.from_card(self.sensor_settings) if self.profile=='pressure' else None
-            analyzer = RollingAnalyzer(self.profile,pressure_processor=pressure_processor,rta_options=self.rta_options)
+            analyzer = RollingAnalyzer(self.profile,pressure_processor=pressure_processor,rta_options=self.rta_options,
+                                       spectrum_peaks=self.rta_peaks if self.profile=='rta' else None)
             self.live_analyzer=analyzer
         except (ValueError, tk.TclError, OSError) as exc:
             messagebox.showerror('Cannot start', str(exc), parent=self)
             return
         while not self.events.empty():self.events.get_nowait()
         self.hold_processors[self.profile].reset()
-        if self.profile=='rta':self.rta_decay.clear()
+        if self.profile=='rta':
+            self.rta_decay.clear()
+            self.rta_peaks.clear()
+            self.rta_peaks.set_recording(True)
         if self.profile=='pressure':
             self._last_verified_spl_frame_id=None
             self._last_pressure_frame_id=None
@@ -819,12 +832,14 @@ class DBdragRacing(tk.Tk):
                 block['display_processing']={'window':analyzer.window,
                     'fft_samples_per_channel':window,'scope_samples_max':min(1024,window),
                     'scope_frames_provisional':True,'spectrum_provisional':False,'response_measurement':False}
+                peak_epoch=self.rta_peaks.epoch() if profile=='rta' else None
                 analyses={c:completed_analyzer.analyze(values,block['metadata']['per_channel_rate_hz'],
                             window=analyzer.window) for c,values in block['channels'].items()}
                 if pressure_processor is not None:pressure_processor.process(block,analyses)
                 if profile=='rta':
                     for result in analyses.values():
                         result['band_levels']=band_levels(result['magnitudes'],result['bin_hz'],result['window_energy_factor'])
+                    self.rta_peaks.update(block['metadata'],analyses,peak_epoch)
                 if not self.stop_event.is_set():self.events.put(('validated_capture',(block,analyses)))
                 # Long finite sessions allow overlapping spectra between boundaries.
                 # Never form an FFT window by joining samples across a restart gap.
@@ -999,6 +1014,8 @@ class DBdragRacing(tk.Tk):
                 plot_result=self.rta_decay.apply(channel,result,
                     (meta.get('capture_session_id',id(self.latest)),self.latest.get('first_scan',0)),time.monotonic(),
                     self.rta_options['decay_mode'],self.rta_options['decay_seconds'])
+                if self.rta_show_peaks.get():
+                    held=self.rta_frozen_peaks.get(channel) if mode=='Freeze' else self.rta_peaks.snapshot(channel)
             if self.band_canvases[index] is not None:
                 levels=plot_result.get('band_levels')
                 baseline=None if held is None else held.get('band_levels')

@@ -3,6 +3,7 @@
 import copy
 import csv
 import math
+import threading
 from datetime import datetime, timezone
 from plot_model import BAND_CENTERS
 
@@ -153,3 +154,59 @@ class DisplayDecay:
         if bands is not None:processed['band_levels']=list(bands)
         self._state[channel]=(frame_id,now,processed)
         return processed
+
+
+class SpectrumPeaks:
+    """Per-bin maxima from analyzed frames, independent of redraw and averaging."""
+    def __init__(self):
+        self._lock=threading.Lock()
+        self._epoch=0
+        self._context=None
+        self._channels={}
+        self._recording=True
+
+    def clear(self):
+        with self._lock:
+            self._epoch+=1
+            self._context=None
+            self._channels={}
+
+    def epoch(self):
+        with self._lock:return self._epoch
+
+    def set_recording(self,enabled):
+        with self._lock:
+            self._epoch+=1
+            self._recording=bool(enabled)
+
+    def update(self,metadata,analyses,epoch):
+        import numpy as np
+        context=tuple(metadata.get(key) for key in ('source','device','first_channel','last_channel','range','reference','period_ns'))
+        context+=tuple((channel,result['bin_hz'],result.get('window'),len(result['magnitudes'])) for channel,result in sorted(analyses.items()))
+        with self._lock:
+            if epoch!=self._epoch or not self._recording:return
+            if context!=self._context:
+                self._channels={}
+                self._context=context
+            for channel,result in analyses.items():
+                values=np.asarray(result['magnitudes'],dtype=float)
+                if values.ndim!=1 or not np.isfinite(values).all() or (values<0).any():
+                    raise ValueError('Invalid spectrum peak frame')
+                previous=self._channels.get(channel)
+                if previous is not None:values=np.maximum(values,previous['magnitudes'])
+                self._channels[channel]={'magnitudes':values.tolist(),'bin_hz':result['bin_hz'],
+                                         'window':result.get('window')}
+
+    def snapshot(self,channel):
+        with self._lock:return copy.deepcopy(self._channels.get(channel))
+
+    def export_csv(self,path,channel):
+        result=self.snapshot(channel)
+        if result is None:raise ValueError('No retained spectrum peaks yet')
+        with open(path,'w',encoding='utf-8',newline='') as stream:
+            writer=csv.writer(stream)
+            writer.writerow(('frequency_hz','peak_dbfs'))
+            for index,value in enumerate(result['magnitudes']):
+                hz=index*result['bin_hz']
+                if 20<=hz<=20000:
+                    writer.writerow((hz,20*math.log10(max(value/32768,1e-12))))

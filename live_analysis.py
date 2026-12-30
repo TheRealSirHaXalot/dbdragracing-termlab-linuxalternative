@@ -26,7 +26,7 @@ def _replace(mailbox, value):
             return False
 
 
-def _worker(inbox, outbox, stopping, profile, pressure_processor, window):
+def _worker(inbox, outbox, stopping, profile, pressure_processor, window, spectrum_peaks):
     from spectrum_analysis import Spectrum
     from plot_model import band_levels
     analyzer = Spectrum()
@@ -36,6 +36,7 @@ def _worker(inbox, outbox, stopping, profile, pressure_processor, window):
         except queue.Empty:
             continue
         started = time.monotonic()
+        peak_epoch=None if spectrum_peaks is None else spectrum_peaks.epoch()
         try:
             analyses = {channel: analyzer.analyze(values, block['metadata']['per_channel_rate_hz'], window=window)
                         for channel, values in block['channels'].items()}
@@ -43,6 +44,7 @@ def _worker(inbox, outbox, stopping, profile, pressure_processor, window):
             if profile == 'rta':
                 for result in analyses.values():
                     result['band_levels'] = band_levels(result['magnitudes'], result['bin_hz'], result['window_energy_factor'])
+                if spectrum_peaks is not None:spectrum_peaks.update(block['metadata'],analyses,peak_epoch)
             block['live_analysis_timing'] = {'submitted_at': submitted, 'started_at': started,
                                              'finished_at': time.monotonic()}
             _replace(outbox, (generation, block, analyses, None))
@@ -57,7 +59,7 @@ class RollingAnalyzer:
     (block, analyses), or None. Every returned block has live_provisional=True.
     reset discards older generations, even if their FFT is still running.
     """
-    def __init__(self, profile='rta', pressure_processor=None, rta_options=None):
+    def __init__(self, profile='rta', pressure_processor=None, rta_options=None, spectrum_peaks=None):
         if profile not in ('pressure', 'rta'):
             raise ValueError('Unknown live analysis profile')
         self.profile = profile
@@ -77,7 +79,7 @@ class RollingAnalyzer:
         self._last_submission = None
         self._identity = None
         self._closed = False
-        self._worker = threading.Thread(target=_worker, args=(self._inbox, self._outbox, self._stopping, profile, pressure_processor, self.window), daemon=True)
+        self._worker = threading.Thread(target=_worker, args=(self._inbox, self._outbox, self._stopping, profile, pressure_processor, self.window, spectrum_peaks), daemon=True)
         self._worker.start()
 
     def reset(self):
