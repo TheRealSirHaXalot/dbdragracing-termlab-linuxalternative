@@ -103,6 +103,7 @@ class DBdragRacing(tk.Tk):
         self.rta_peaks=SpectrumPeaks()
         self.rta_frozen_peaks={}
         self.rta_show_peaks=tk.BooleanVar(value=False)
+        self.rta_peak_text=tk.StringVar(value='')
         self.rta_difference=tk.BooleanVar(value=False)
         self.rta_tools_window=None
         self.generator_status=tk.StringVar(value='Generator OFF')
@@ -487,7 +488,11 @@ class DBdragRacing(tk.Tk):
             wave=tk.Canvas(lane,bg='#0b1118',height=105,highlightthickness=0)
             wave.grid(row=scope_row+1,column=0,sticky='nsew')
             spec_label=tk.StringVar(value='Hi-res spectrum' if rta else 'Spectrum Analyzer')
-            tk.Label(lane,textvariable=spec_label,bg='#182330',fg='#a5b6c6',font=('DejaVu Sans',9,'bold')).grid(row=spec_row,column=0,sticky='w',pady=(4,2))
+            spectrum_header=tk.Frame(lane,bg='#182330')
+            spectrum_header.grid(row=spec_row,column=0,sticky='ew',pady=(4,2))
+            tk.Label(spectrum_header,textvariable=spec_label,bg='#182330',fg='#a5b6c6',font=('DejaVu Sans',9,'bold')).pack(side='left')
+            if rta:
+                tk.Label(spectrum_header,textvariable=self.rta_peak_text,bg='#182330',fg='#eaba66',font=('DejaVu Sans',12,'bold')).pack(side='right')
             spectrum=tk.Canvas(lane,bg='#0b1118',height=105,highlightthickness=0)
             spectrum.grid(row=spec_row+1,column=0,sticky='nsew')
             detail=tk.StringVar(value='')
@@ -772,6 +777,7 @@ class DBdragRacing(tk.Tk):
         if self.profile=='rta':
             self.rta_decay.clear()
             self.rta_peaks.clear()
+            self.rta_peaks.set_frequency_range(20,20000)
             self.rta_peaks.set_recording(True)
         if self.profile=='pressure':
             self._last_verified_spl_frame_id=None
@@ -967,6 +973,7 @@ class DBdragRacing(tk.Tk):
     def redraw(self):
         self.accept_display_analysis()
         if not self.latest or not self.analysis:
+            if self.profile=='rta':self.rta_peak_text.set('Peak response —' if self.rta_show_peaks.get() else '')
             for index,widgets in enumerate(self.lanes):
                 if self.profile=='rta' and index!=self.rta_channel.get()-1:continue
                 if self.band_canvases[index] is not None:plot_widgets.bands(self.band_canvases[index])
@@ -1010,12 +1017,19 @@ class DBdragRacing(tk.Tk):
                               f'{"Peak " if presentation=="Peak hold" else ""}{peak*delta:.1f} Hz')
             label.set(sensor_config.spl_status(self.sensor_settings,index))
             plot_result=result
+            peak_marker=None
             if self.profile=='rta':
                 plot_result=self.rta_decay.apply(channel,result,
                     (meta.get('capture_session_id',id(self.latest)),self.latest.get('first_scan',0)),time.monotonic(),
                     self.rta_options['decay_mode'],self.rta_options['decay_seconds'])
                 if self.rta_show_peaks.get():
                     held=self.rta_frozen_peaks.get(channel) if mode=='Freeze' else self.rta_peaks.snapshot(channel)
+                    from rta_response import peak_response
+                    response=peak_response(held)
+                    self.rta_peak_text.set('Peak response —' if response is None else
+                                          f'Peak response {response["frequency_hz"]:.1f} Hz · {response["level_dbfs"]:.1f} dBFS')
+                    if response is not None:peak_marker=response['frequency_hz']
+                else:self.rta_peak_text.set('')
             if self.band_canvases[index] is not None:
                 levels=plot_result.get('band_levels')
                 baseline=None if held is None else held.get('band_levels')
@@ -1041,7 +1055,7 @@ class DBdragRacing(tk.Tk):
                 amplitude_scale=self.rta_options['amplitude_scale'],linear_top=self.rta_options['linear_top_mv'],
                 full_scale=1.0 if meta.get('source')=='soundcard' else [10,5,2.5,1.25][meta['range']],
                 linear_unit='mFS' if meta.get('source')=='soundcard' else 'mV',
-                log_frequency=self.rta_options['frequency_scale']=='Log')
+                log_frequency=self.rta_options['frequency_scale']=='Log',peak_marker=peak_marker)
         self.redraw_scopes()
 
     def save_capture(self):

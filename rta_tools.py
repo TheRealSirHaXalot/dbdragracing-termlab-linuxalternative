@@ -68,7 +68,16 @@ class RTATools(tk.Toplevel):
         self.frequency_display.grid(row=2,column=0,columnspan=2,sticky='ew',pady=(5,0))
         self.frequency.trace_add('write',self.update_frequency_digits)
         self.range_box.bind('<<ComboboxSelected>>',lambda event:self.coarse_changed(self.coarse.get()))
-        self._entry(body,4,'Level (dBFS peak, −80 … 0)',self.level)
+        ttk.Label(body,text='Level (dBFS peak, −80 … 0)').grid(row=4,column=0,sticky='w',padx=(0,15))
+        level_row=ttk.Frame(body);level_row.grid(row=4,column=1,sticky='ew',pady=3)
+        level_row.columnconfigure(0,weight=1)
+        self.level_slider=ttk.Scale(level_row,from_=-80,to=0,style='RTA.Horizontal.TScale')
+        self.level_slider.set(settings.level_dbfs)
+        self.level_slider.configure(command=self.level_changed)
+        self.level_slider.grid(row=0,column=0,sticky='ew',padx=(0,10))
+        self.level_entry=ttk.Entry(level_row,textvariable=self.level,width=8)
+        self.level_entry.grid(row=0,column=1)
+        self.level_entry.bind('<Return>',lambda event:self.output_on(start=False))
         self._combo(body,5,'Output channels',self.route,ROUTES)
         device_row=ttk.Frame(body);device_row.grid(row=6,column=1,sticky='ew',pady=3)
         ttk.Label(body,text='ALSA output device').grid(row=6,column=0,sticky='w',padx=(0,15))
@@ -110,11 +119,14 @@ class RTATools(tk.Toplevel):
         ttk.Label(body,textvariable=self.sweep_status,wraplength=550).grid(row=7,column=0,columnspan=2,sticky='w',pady=5)
         self.sweep_meter=ttk.Progressbar(body,maximum=100,style='RTA.Horizontal.TProgressbar')
         self.sweep_meter.grid(row=8,column=0,columnspan=2,sticky='ew',pady=5)
-        ttk.Checkbutton(body,text='Show retained spectrum peaks',variable=app.rta_show_peaks,command=app.redraw).grid(row=9,column=0,columnspan=2,sticky='w',pady=8)
-        actions=ttk.Frame(body);actions.grid(row=10,column=0,columnspan=2,sticky='ew')
+        self.sweep_peak=tk.StringVar(value='Peak response —')
+        ttk.Label(body,textvariable=self.sweep_peak,foreground='#eaba66',font=('DejaVu Sans',15,'bold')).grid(row=9,column=0,columnspan=2,sticky='w',pady=(8,2))
+        ttk.Checkbutton(body,text='Show retained spectrum peaks',variable=app.rta_show_peaks,command=app.redraw).grid(row=10,column=0,columnspan=2,sticky='w',pady=8)
+        actions=ttk.Frame(body);actions.grid(row=11,column=0,columnspan=2,sticky='ew')
         ttk.Button(actions,text='Clear spectrum peaks',command=self.clear_spectrum_peaks).pack(side='left')
         ttk.Button(actions,text='Export peak curve…',command=self.export_spectrum_peaks).pack(side='left',padx=5)
-        ttk.Label(body,text='Start sweep starts RTA capture if needed, clears previous peaks, and\nretains per-bin maxima before display refresh. Output stops at the end;\nthe peak curve remains until cleared or a new measurement starts.\nLonger sweeps and shorter FFT windows reduce sweep smearing.\nThis is a measured dBFS envelope, not a calibrated transfer function.',font=('DejaVu Sans',9)).grid(row=11,column=0,columnspan=2,sticky='w',pady=12)
+        ttk.Button(body,text='Bass resonance preset · 20–100 Hz / 60 s',command=self.bass_sweep_preset).grid(row=12,column=0,columnspan=2,sticky='w',pady=(10,0))
+        ttk.Label(body,text='Peak response searches only the swept range. Its precision depends on\nthe FFT bin width. Use a slow bass sweep to locate the strongest\nmeasured system/cabin response, then check nearby fixed tones.\nOutput stops automatically; the curve remains until cleared.\nLevels are dBFS, not calibrated SPL or air velocity.',font=('DejaVu Sans',9)).grid(row=13,column=0,columnspan=2,sticky='w',pady=12)
         body=ttk.Frame(notebook,padding=14)
         notebook.add(body,text='Input')
         body.columnconfigure(1,weight=1)
@@ -225,6 +237,10 @@ class RTATools(tk.Toplevel):
         self.frequency.set(f'{min(20000,max(1,float(value)*multiplier)):.2f}')
         self.schedule_signal()
 
+    def level_changed(self,value):
+        self.level.set(f'{float(value):.1f}')
+        self.schedule_signal()
+
     def sound_settings(self):
         import shutil
         import subprocess
@@ -252,6 +268,9 @@ class RTATools(tk.Toplevel):
                 self.route.get(),self.device.get(),int(self.rate.get())).validated()
             if start:self.app.generator.start(settings)
             else:self.app.generator.configure(settings)
+            self.level_slider.configure(command='')
+            self.level_slider.set(settings.level_dbfs)
+            self.level_slider.configure(command=self.level_changed)
             self.app.sensor_settings['generator']=asdict(settings)
             import sensor_config
             sensor_config.save(self.app.sensor_settings)
@@ -291,6 +310,7 @@ class RTATools(tk.Toplevel):
             if self.app.latest and self.app.analysis:
                 settings,sweep=self._pending_sweep
                 self.app.rta_peaks.clear()
+                self.app.rta_peaks.set_frequency_range(sweep.start_hz,sweep.end_hz)
                 self.app.rta_peaks.set_recording(True)
                 self.app.rta_show_peaks.set(True)
                 self.app.generator.start_sweep(settings,sweep)
@@ -315,6 +335,19 @@ class RTATools(tk.Toplevel):
         self.app.rta_peaks.set_recording(False)
         self._sweep_finished=True
         self.sweep_status.set('Sweep stopped · Retained peaks preserved')
+
+    def bass_sweep_preset(self):
+        if self.app.worker and self.app.worker.is_alive():
+            self.note.set('Stop measurement before applying the bass resonance preset')
+            return
+        if self.app.generator.snapshot()[0]!='Off':
+            self.note.set('Turn generator output OFF before applying the bass resonance preset')
+            return
+        self.sweep_start.set('20');self.sweep_end.set('100');self.sweep_duration.set('60')
+        self.sweep_spacing.set('Logarithmic')
+        self.options['fft_size'].set('32768');self.options['window'].set('hann')
+        self.apply_options()
+        self.note.set('Bass preset: 20–100 Hz / 60 s, 32768-sample Hann FFT. Press Start sweep when ready. Output remains OFF.')
 
     def clear_spectrum_peaks(self):
         self.app.rta_peaks.clear()
@@ -423,7 +456,17 @@ class RTATools(tk.Toplevel):
         self.output_status.set('Output '+state.upper())
         self.on_button.configure(state='disabled' if state!='Off' else 'normal')
         if error:self.error.set(error)
+        from rta_response import peak_response
+        response=None
+        if self.app.profile=='rta' and self.app.latest:
+            channel=sorted(self.app.latest['channels'])[self.app.rta_channel.get()-1]
+            response=peak_response(self.app.rta_peaks.snapshot(channel))
+        self.sweep_peak.set('Peak response —' if response is None else
+                            f'Peak response  {response["frequency_hz"]:.1f} Hz  ·  {response["level_dbfs"]:.1f} dBFS')
         progress=self.app.generator.sweep_progress()
+        level_locked=self._sweep_waiting or state!='Off' and progress is not None
+        self.level_slider.configure(state='disabled' if level_locked else 'normal')
+        self.level_entry.configure(state='disabled' if level_locked else 'normal')
         self.sweep_button.configure(state='disabled' if self._sweep_waiting or state!='Off' else 'normal')
         if progress is not None and not self._sweep_waiting:
             self.sweep_meter['value']=progress['fraction']*100

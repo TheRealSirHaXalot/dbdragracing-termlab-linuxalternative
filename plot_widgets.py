@@ -101,7 +101,7 @@ def _peak_legend(canvas,bounds):
     canvas.create_line(r-57,t+8,r-41,t+8,fill=AMBER,width=2)
     canvas.create_text(r-3,t+8,text='Peak',anchor='e',fill=AMBER,font=FONT)
 
-def spectrum(canvas,result,rate,pressure=False,held=None,top=0,bottom=-100,amplitude_scale='dBFS',linear_top=200,full_scale=2.5,linear_unit='mV',log_frequency=True):
+def spectrum(canvas,result,rate,pressure=False,held=None,top=0,bottom=-100,amplitude_scale='dBFS',linear_top=200,full_scale=2.5,linear_unit='mV',log_frequency=True,peak_marker=None):
     if pressure:
         estimated='levels_db_estimate' in result
         x,y,bounds=axes(canvas,(10,200),(120,170),[10,50,100,150,200],[120,130,140,150,160,170],xunit='Hz',yunit='dB SPL est.' if estimated else 'dB SPL')
@@ -127,6 +127,9 @@ def spectrum(canvas,result,rate,pressure=False,held=None,top=0,bottom=-100,ampli
     drawn=_spectrum_line(canvas,peak,result.get('bin_hz'),(20,20000),y,bounds,AMBER,logx=log_frequency,amplitudes=True,amplitude_factor=amplitude_factor)
     _spectrum_line(canvas,result.get('magnitudes'),result.get('bin_hz'),(20,20000),y,bounds,YELLOW,logx=log_frequency,amplitudes=True,amplitude_factor=amplitude_factor)
     if drawn:_peak_legend(canvas,bounds)
+    if _finite(peak_marker) and 20<=peak_marker<=20000:
+        l,t,r,b=bounds
+        canvas.create_line(x(peak_marker),t,x(peak_marker),b,fill=AMBER,dash=(4,4),tags=('response-peak-marker',))
 
 def bands(canvas,levels=None,held=None,top=0,bottom=-100,unit='dBFS'):
     # Label each displayed band with its nominal center frequency.

@@ -156,6 +156,18 @@ class DisplayDecay:
         return processed
 
 
+def peak_response(result):
+    """Strongest retained FFT bin inside the excitation's frequency range."""
+    if not result:return None
+    values=result['magnitudes'];delta=result['bin_hz']
+    low,high=result.get('frequency_range_hz',(20,20000))
+    first=max(1,math.ceil(low/delta));last=min(len(values)-1,math.floor(high/delta))
+    if first>last:return None
+    index=max(range(first,last+1),key=values.__getitem__)
+    if values[index]<=0:return None
+    return {'frequency_hz':index*delta,'level_dbfs':20*math.log10(values[index]/32768),'bin_hz':delta}
+
+
 class SpectrumPeaks:
     """Per-bin maxima from analyzed frames, independent of redraw and averaging."""
     def __init__(self):
@@ -164,12 +176,21 @@ class SpectrumPeaks:
         self._context=None
         self._channels={}
         self._recording=True
+        self._frequency_range=(20,20000)
 
     def clear(self):
         with self._lock:
             self._epoch+=1
             self._context=None
             self._channels={}
+
+    def set_frequency_range(self,start_hz,end_hz):
+        if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or not 1<=v<=20000 for v in (start_hz,end_hz)):
+            raise ValueError('Invalid peak-search frequency range')
+        with self._lock:
+            self._epoch+=1
+            self._frequency_range=tuple(sorted((start_hz,end_hz)))
+            for result in self._channels.values():result['frequency_range_hz']=self._frequency_range
 
     def epoch(self):
         with self._lock:return self._epoch
@@ -195,7 +216,7 @@ class SpectrumPeaks:
                 previous=self._channels.get(channel)
                 if previous is not None:values=np.maximum(values,previous['magnitudes'])
                 self._channels[channel]={'magnitudes':values.tolist(),'bin_hz':result['bin_hz'],
-                                         'window':result.get('window')}
+                                         'window':result.get('window'),'frequency_range_hz':self._frequency_range}
 
     def snapshot(self,channel):
         with self._lock:return copy.deepcopy(self._channels.get(channel))
