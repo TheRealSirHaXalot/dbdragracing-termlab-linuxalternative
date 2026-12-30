@@ -12,6 +12,10 @@ PROFILES = {
 
 def describe_capture(metadata, settings):
     channels = range(metadata['first_channel'],metadata['last_channel']+1)
+    if metadata.get('source')=='soundcard':
+        return {'kind':'rta','labels':{0:'Soundcard left',1:'Soundcard right'},
+                'measurement_mode':'Soundcard RTA input in dBFS; no calibrated SPL result',
+                'mapping_verified':True}
     mapping = settings.get('front_rta_ports',{}).get('observed_adc_mapping',{})
     verified = {entry['channel']:int(port) for port,entry in mapping.items()
                 if entry.get('status') == 'verified_by_microphone_swap'

@@ -91,6 +91,19 @@ class DBdragRacing(tk.Tk):
         self.lanes = []
         self.fullscreen = tk.BooleanVar(value=False)
         self.fullscreen_label = tk.StringVar(value='Fullscreen')
+        from audio_generator import GeneratorOutput, GeneratorSettings
+        from rta_response import validate, ResponseReference, DisplayDecay
+        self.generator=GeneratorOutput()
+        try:self.generator.configure(GeneratorSettings(**self.sensor_settings.get('generator',{})))
+        except (ValueError,TypeError):pass
+        try:self.rta_options=validate(self.sensor_settings.get('rta_analysis',{}))
+        except (ValueError,TypeError):self.rta_options=validate({})
+        self.rta_reference=ResponseReference()
+        self.rta_decay=DisplayDecay()
+        self.rta_difference=tk.BooleanVar(value=False)
+        self.rta_tools_window=None
+        self.generator_status=tk.StringVar(value='Generator OFF')
+        self.rta_view_text=tk.StringVar(value='Spectrum · input')
         self.build_ui()
         self.update_heading()
         if self.sensor_settings.get('fullscreen',False):
@@ -99,6 +112,7 @@ class DBdragRacing(tk.Tk):
         self.bind('<F11>', self.toggle_fullscreen)
         self.bind('<F6>', lambda event: self.show_competition())
         self.bind('<F7>', lambda event: self.show_scoreboard())
+        self.bind('<F5>', lambda event:self.show_rta_tools())
         self.bind('<F8>', lambda event: self.toggle_peak_hold())
         self.bind('<F9>', lambda event: self.toggle_freeze())
         self.bind('<Control-k>', lambda event: self.clear_holds())
@@ -136,6 +150,7 @@ class DBdragRacing(tk.Tk):
                                   command=lambda:self.set_fullscreen(self.fullscreen.get()))
         menu.add_cascade(label='View',menu=view_menu)
         tools_menu = tk.Menu(menu, tearoff=False)
+        tools_menu.add_command(label='RTA & signal generator…',accelerator='F5',command=self.show_rta_tools)
         tools_menu.add_command(label='Display settings…',command=self.show_display_settings)
         tools_menu.add_command(label='Acquisition settings…',command=self.show_acquisition)
         tools_menu.add_command(label='Sensor calibration…', command=self.show_sensors)
@@ -205,7 +220,16 @@ class DBdragRacing(tk.Tk):
         footer.pack(fill='x',pady=(3,0))
         tk.Label(footer,text='●',bg='#111923',fg='#f4ff00',font=('DejaVu Sans',9)).pack(side='left',padx=(0,5))
         tk.Label(footer,textvariable=self.status,bg='#111923',fg='#91a5b8',font=('DejaVu Sans',8)).pack(side='left')
+        self.generator_indicator=tk.Button(footer,textvariable=self.generator_status,command=self.show_rta_tools,
+            bg='#182330',fg='#91a5b8',bd=0,padx=8,font=('DejaVu Sans',9,'bold'))
+        self.generator_indicator.pack(side='right')
         self.activate_workspace()
+
+    def show_rta_tools(self):
+        if self.rta_tools_window is not None and self.rta_tools_window.winfo_exists():
+            self.rta_tools_window.deiconify();self.rta_tools_window.lift();return
+        from rta_tools import RTATools
+        self.rta_tools_window=RTATools(self)
 
     def show_about(self):
         if self.about_window is not None and self.about_window.winfo_exists():
@@ -396,7 +420,7 @@ class DBdragRacing(tk.Tk):
         rta=profile=='rta'
         frame=tk.Frame(self.workspace_host,bg='#111923')
         frame.rowconfigure(0,weight=1)
-        lanes=[];meters=[];bands=[];zooms=[];ranges=[];labels=[];cards=[];selectors=[]
+        lanes=[];meters=[];bands=[];zooms=[];ranges=[];labels=[];cards=[];selectors=[];scale_selectors=[]
         for column in range(2):
             frame.columnconfigure(column,weight=1,uniform='lane')
             lane=tk.Frame(frame,bg='#182330',highlightbackground='#2a3949',highlightthickness=1,padx=5,pady=4)
@@ -412,6 +436,7 @@ class DBdragRacing(tk.Tk):
             if not rta:
                 tk.Label(heading,textvariable=frequency,bg='#182330',fg='#eaba66',font=('DejaVu Sans',9)).pack(side='right')
             if rta:
+                ttk.Button(heading,text='Setup / Generator',command=self.show_rta_tools).pack(side='right',padx=(8,0))
                 selector=ttk.Combobox(heading,textvariable=self.rta_channel,values=[1,2],
                                       state='readonly',width=3,font=('DejaVu Sans',9))
                 selector.pack(side='right',padx=(5,0))
@@ -419,7 +444,7 @@ class DBdragRacing(tk.Tk):
                 selectors.append(selector)
                 tk.Label(heading,text='Channel',bg='#182330',fg='#91a5b8',font=('DejaVu Sans',9)).pack(side='right',padx=(12,0))
                 tk.Label(heading,textvariable=frequency,bg='#182330',fg='#eaba66',font=('DejaVu Sans',9)).pack(side='right',padx=(8,8))
-                tk.Label(heading,text='⅓ octave · input',bg='#182330',fg='#91a5b8',font=('DejaVu Sans',8)).pack(side='right')
+                tk.Label(heading,textvariable=self.rta_view_text,bg='#182330',fg='#91a5b8',font=('DejaVu Sans',8)).pack(side='right')
             reading=tk.StringVar(value='000.0')
             reading_label=tk.StringVar(value=sensor_config.spl_status(self.sensor_settings,column))
             band=None;meter=None
@@ -448,6 +473,7 @@ class DBdragRacing(tk.Tk):
             scales=['±50 mV','±100 mV','±500 mV','±1000 mV'] if rta else ['Auto','2 Vpp','4 Vpp','6 Vpp','8 Vpp','10 Vpp']
             a=ttk.Combobox(scope_header,textvariable=amplitude,values=scales,state='readonly',width=7,font=('DejaVu Sans',8))
             a.pack(side='right')
+            scale_selectors.append(a)
             for combo in (z,a):combo.bind('<<ComboboxSelected>>',lambda event:self.redraw_scopes())
             wave=tk.Canvas(lane,bg='#0b1118',height=105,highlightthickness=0)
             wave.grid(row=scope_row+1,column=0,sticky='nsew')
@@ -460,7 +486,7 @@ class DBdragRacing(tk.Tk):
             labels.append(spec_label)
             lanes.append((title,detail,frequency,wave,spectrum,reading,reading_label))
         self.workspaces[profile]={'frame':frame,'lanes':lanes,'meters':meters,'bands':bands,
-                                   'zooms':zooms,'ranges':ranges,'labels':labels,'cards':cards,'channel_selectors':selectors}
+                                   'zooms':zooms,'ranges':ranges,'labels':labels,'cards':cards,'channel_selectors':selectors,'scale_selectors':scale_selectors}
 
     def activate_workspace(self):
         self.hold_mode_box.configure(textvariable=self.hold_modes[self.profile])
@@ -479,7 +505,17 @@ class DBdragRacing(tk.Tk):
         self.band_canvases,self.scope_zooms=current['bands'],current['zooms']
         self.scope_ranges,self.spectrum_labels=current['ranges'],current['labels']
         self.arrange_rta_channel()
+        self.arrange_rta_layout()
         self.after_idle(self.redraw)
+
+    def arrange_rta_layout(self):
+        show_bands=self.rta_options['view_mode']=='30-band + spectrum + scope' or self.rta_difference.get()
+        self.rta_view_text.set('⅓ octave · input' if show_bands else 'Spectrum · input')
+        for card,canvas in zip(self.workspaces['rta']['cards'],self.workspaces['rta']['bands']):
+            if show_bands:canvas.grid()
+            else:canvas.grid_remove()
+            card.rowconfigure(1,weight=4 if show_bands else 0,minsize=125 if show_bands else 0)
+            card.rowconfigure(3,weight=3 if show_bands else 4)
 
     def arrange_rta_channel(self):
         selected=self.rta_channel.get()-1
@@ -703,18 +739,27 @@ class DBdragRacing(tk.Tk):
         try:
             first, gain, rate = self.first.get(), self.gain.get(), self.rate.get()
             reference = self.reference.get()
+            if self.profile=='rta':
+                audio=self.rta_options['input_source']=='Soundcard'
+                first,gain,rate,reference=(0,0,self.rta_options['sample_rate_hz']*2,'audio') if audio else (4,2,self.rta_options['sample_rate_hz']*2,'diff')
+                self.first.set(first);self.gain.set(gain);self.rate.set(rate);self.reference.set(reference)
+                for combo,value in zip(self.workspaces['rta']['scale_selectors'],self.workspaces['rta']['ranges']):
+                    combo.configure(values=['Auto','±0.05 FS','±0.1 FS','±0.5 FS','±1 FS'] if audio else ['Auto','±50 mV','±100 mV','±500 mV','±1000 mV'])
+                    if (audio and not value.get().endswith('FS')) or (not audio and value.get().endswith('FS')):
+                        value.set('±0.5 FS' if audio else '±50 mV')
             if not 0 <= first <= (6 if reference == 'diff' else 14) or not 0 <= gain <= 3 or not 100 <= rate <= 100000:
                 raise ValueError('Check channel pair, range (0–3) and total sample rate (100–100000 Hz).')
             if self.profile=='pressure' and (first!=0 or gain!=1 or rate!=3072 or reference!='diff'):
                 raise ValueError('SPL requires ADC 0–5, range 1 (+/-5 V), 3072 total samples/s and differential reference. Select the SPL tab to restore these settings.')
             pressure_processor=PressureProcessor.from_card(self.sensor_settings) if self.profile=='pressure' else None
-            analyzer = RollingAnalyzer(self.profile,pressure_processor=pressure_processor)
+            analyzer = RollingAnalyzer(self.profile,pressure_processor=pressure_processor,rta_options=self.rta_options)
             self.live_analyzer=analyzer
         except (ValueError, tk.TclError, OSError) as exc:
             messagebox.showerror('Cannot start', str(exc), parent=self)
             return
         while not self.events.empty():self.events.get_nowait()
         self.hold_processors[self.profile].reset()
+        if self.profile=='rta':self.rta_decay.clear()
         if self.profile=='pressure':
             self._last_verified_spl_frame_id=None
             self._last_pressure_frame_id=None
@@ -729,6 +774,7 @@ class DBdragRacing(tk.Tk):
         self.hold_processors[self.profile].set_mode('Live')
         self.stop_event.clear()
         self.start_button.state(['disabled'])
+        self.last_error=None
         self.status.set('Starting measurement…')
         self.worker = threading.Thread(target=self.acquire, args=(first, gain, rate, reference, analyzer, self.profile, pressure_processor), daemon=True)
         self.worker.start()
@@ -741,19 +787,24 @@ class DBdragRacing(tk.Tk):
             packet['metadata']=dict(packet['metadata'],capture_session_id=session_id)
             analyzer.submit(packet)
             for channel,values in packet['channels'].items():
-                rolling[channel]=(rolling[channel]+values)[-min(1024,window):]
+                rolling[channel]=(rolling[channel]+values)[-(2048 if profile=='rta' else min(1024,window)):]
             self.scope_preview_packet={'metadata':packet['metadata'],
                                        'display_channels':pressure_processor.mapping if pressure_processor is not None else [first,first+1],
                                        'channels':{c:list(v) for c,v in rolling.items()},'received_at':time.monotonic()}
-        window=PROFILES[profile].get('window_size',32768 if profile=='rta' else 512)
+        window=analyzer.window_size
         capture_scans=window
         completed_analyzer=Spectrum()
         try:
             while not self.stop_event.is_set():
                 analyzer.reset()
                 session_id=time.monotonic_ns()
-                block=capture_progressive(first,gain,rate,scans=capture_scans,
-                                           reference=reference,cancel=self.stop_event,on_chunk=preview,last=last)
+                if profile=='rta' and analyzer.rta_options['input_source']=='Soundcard':
+                    from audio_capture import capture_soundcard
+                    block=capture_soundcard(first,gain,rate,scans=capture_scans,reference=reference,
+                        cancel=self.stop_event,on_chunk=preview,last=last,device=analyzer.rta_options['input_device'])
+                else:
+                    block=capture_progressive(first,gain,rate,scans=capture_scans,
+                                               reference=reference,cancel=self.stop_event,on_chunk=preview,last=last)
                 # Only completed helper sessions can supply saved raw captures.
                 # Keep a bounded final FFT window plus the full session metadata.
                 from datetime import datetime,timezone
@@ -765,11 +816,11 @@ class DBdragRacing(tk.Tk):
                 block['metadata']=dict(block['metadata'],scans=window,samples=window*len(block['channels']))
                 if capture_scans!=window:
                     del block['metadata']['host_elapsed_s']
-                block['display_processing']={'window':'hann' if profile=='rta' else 'rectangular',
+                block['display_processing']={'window':analyzer.window,
                     'fft_samples_per_channel':window,'scope_samples_max':min(1024,window),
                     'scope_frames_provisional':True,'spectrum_provisional':False,'response_measurement':False}
                 analyses={c:completed_analyzer.analyze(values,block['metadata']['per_channel_rate_hz'],
-                            window='hann' if profile=='rta' else 'rectangular') for c,values in block['channels'].items()}
+                            window=analyzer.window) for c,values in block['channels'].items()}
                 if pressure_processor is not None:pressure_processor.process(block,analyses)
                 if profile=='rta':
                     for result in analyses.values():
@@ -805,6 +856,9 @@ class DBdragRacing(tk.Tk):
             if not self._closing:self.after(25,self.drain)
 
     def _drain_once(self):
+        generator_state,generator_error,_=self.generator.snapshot()
+        self.generator_status.set('Generator ERROR' if generator_error else 'Generator '+generator_state.upper())
+        self.generator_indicator.configure(fg='#ff7777' if generator_error else '#f4ff00' if generator_state=='On' else '#91a5b8')
         try:
             while True:
                 kind, value = self.events.get_nowait()
@@ -819,7 +873,7 @@ class DBdragRacing(tk.Tk):
                 elif kind == 'error':
                     self.scope_preview_packet = self.scope_display = None
                     self.last_error = str(value)
-                    self.status.set('Unable to read input · Check hardware connection')
+                    self.status.set(('RTA input error · '+str(value)) if self.profile=='rta' else 'Unable to read input · Check hardware connection')
                 else:
                     self.capture_stopped(value)
         except queue.Empty:
@@ -876,20 +930,24 @@ class DBdragRacing(tk.Tk):
             values=lane_packet['channels'].get(channel,[])
             if not values:continue
             lane_meta=lane_packet['metadata']
-            full_scale=[10,5,2.5,1.25][lane_meta['range']]
+            full_scale=1.0 if lane_meta.get('source')=='soundcard' else [10,5,2.5,1.25][lane_meta['range']]
+            if self.profile=='rta':
+                from rta_response import align_scope
+                values=align_scope(values,self.rta_options['trigger'],self.rta_options['trigger_level_fs'],
+                                   length=max(2,math.ceil(1024/self.scope_zooms[index].get())))
             mean=sum(values)/len(values)
             result={'waveform':[v-mean for v in values]}
             scale=self.scope_ranges[index].get()
             rta=self.profile=='rta'
+            factor=full_scale*1000 if rta and lane_meta.get('source')!='soundcard' else full_scale
             if scale=='Auto':
-                import math
-                peak=max(max(abs(v-mean) for v in values)*full_scale/32768*1.1,1e-6)
+                peak=max(max(abs(v-mean) for v in values)*factor/32768*1.1,1e-6)
                 decade=10**math.floor(math.log10(peak))
                 limit=next(v*decade for v in (1,2,5,10) if v*decade>=peak)
             else:limit=float(scale.split()[0].lstrip('±')) if rta else float(scale.split()[0])/2
             plot_widgets.scope(widgets[3],result,lane_meta['per_channel_rate_hz'],self.scope_zooms[index].get(),
-                               full_scale=full_scale*1000 if rta else full_scale,limit=limit,
-                               unit='mV' if rta else 'V',base_samples=1024 if rta else 512)
+                               full_scale=factor,limit=limit,
+                               unit=('FS' if lane_meta.get('source')=='soundcard' else 'mV') if rta else 'V',base_samples=1024 if rta else 512)
 
     def redraw(self):
         self.accept_display_analysis()
@@ -936,11 +994,37 @@ class DBdragRacing(tk.Tk):
                 frequency.set('' if peak is None or magnitudes[peak]<=0 else
                               f'{"Peak " if presentation=="Peak hold" else ""}{peak*delta:.1f} Hz')
             label.set(sensor_config.spl_status(self.sensor_settings,index))
+            plot_result=result
+            if self.profile=='rta':
+                plot_result=self.rta_decay.apply(channel,result,
+                    (meta.get('capture_session_id',id(self.latest)),self.latest.get('first_scan',0)),time.monotonic(),
+                    self.rta_options['decay_mode'],self.rta_options['decay_seconds'])
             if self.band_canvases[index] is not None:
-                plot_widgets.bands(self.band_canvases[index],result.get('band_levels'),
-                                   held=None if held is None else held.get('band_levels'))
-            self.spectrum_labels[index].set(f'{"Hi-res spectrum" if self.profile=="rta" else "Spectrum Analyzer"} · {result["bin_hz"]:.3f} Hz / bin')
-            plot_widgets.spectrum(spectrum,result,meta['per_channel_rate_hz'],pressure=self.profile=='pressure',held=held)
+                levels=plot_result.get('band_levels')
+                baseline=None if held is None else held.get('band_levels')
+                unit='dBFS';top=self.rta_options['axis_top_db'];bottom=top-self.rta_options['axis_span_db']
+                if self.rta_difference.get() and levels is not None:
+                    from rta_response import signature
+                    try:
+                        context=signature(meta,self.rta_options,channel)
+                        levels=self.rta_reference.compare(result.get('band_levels'),context)
+                        baseline=None
+                        unit='dB relative';top=20;bottom=-20
+                    except ValueError as exc:
+                        levels=None;baseline=None
+                        unit='Reference unavailable'
+                        self.status.set(str(exc))
+                plot_widgets.bands(self.band_canvases[index],levels,held=baseline,
+                                   top=top,bottom=bottom,unit=unit)
+                self.latest.setdefault('display_processing',{}).update(
+                    rta_options=dict(self.rta_options),reference_comparison=self.rta_difference.get())
+            self.spectrum_labels[index].set(f'{"Spectrum" if self.profile=="rta" else "Spectrum Analyzer"} · {result["bin_hz"]:.3f} Hz / bin')
+            plot_widgets.spectrum(spectrum,plot_result,meta['per_channel_rate_hz'],pressure=self.profile=='pressure',held=held,
+                top=self.rta_options['axis_top_db'],bottom=self.rta_options['axis_top_db']-self.rta_options['axis_span_db'],
+                amplitude_scale=self.rta_options['amplitude_scale'],linear_top=self.rta_options['linear_top_mv'],
+                full_scale=1.0 if meta.get('source')=='soundcard' else [10,5,2.5,1.25][meta['range']],
+                linear_unit='mFS' if meta.get('source')=='soundcard' else 'mV',
+                log_frequency=self.rta_options['frequency_scale']=='Log')
         self.redraw_scopes()
 
     def save_capture(self):
@@ -959,6 +1043,8 @@ class DBdragRacing(tk.Tk):
     def close(self):
         logging.getLogger('dbdrag-racing').info('Application close requested')
         self._closing=True
+        self.generator.close()
+        if self.rta_tools_window is not None and self.rta_tools_window.winfo_exists():self.rta_tools_window.destroy()
         if self.competition_controller is not None:
             self.competition_controller.close()
         self.stop_event.set()

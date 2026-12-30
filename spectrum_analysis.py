@@ -15,6 +15,18 @@ def _weights(count, window):
     elif window == 'hann':
         # Periodic Hann for spectral analysis; np.hanning itself is symmetric.
         values = np.hanning(count + 1)[:-1]
+    elif window == 'hamming':
+        values = np.hamming(count)
+    elif window == 'blackman':
+        values = np.blackman(count)
+    elif window == 'bartlett':
+        values = np.bartlett(count)
+    elif window == 'welch':
+        positions = np.linspace(-1.,1.,count)
+        values = 1.-positions**2
+    elif window == 'gaussian':
+        positions = np.linspace(-1.,1.,count)
+        values = np.exp(-.5*(positions/.4)**2)
     else:
         raise ValueError('Unsupported spectrum window')
     values.setflags(write=False)

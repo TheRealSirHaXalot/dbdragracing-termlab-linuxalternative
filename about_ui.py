@@ -6,7 +6,7 @@ from branding import audience_logo
 
 APP_NAME='DBdrag Racing'
 EDITION='Native Linux edition'
-BUILD='2026.12.30'
+BUILD='2026.12.31'
 
 
 class AboutWindow(tk.Toplevel):
@@ -24,7 +24,7 @@ class AboutWindow(tk.Toplevel):
                  font=('DejaVu Sans',13,'bold')).pack()
         tk.Label(body,text=f'{EDITION}  ·  Development build {BUILD}',bg='#101822',fg='#f4ff00',
                  font=('DejaVu Sans',10)).pack(pady=(8,16))
-        tk.Label(body,text='Sound-pressure measurement\nCompetition desk, saved results and exports\nDetachable audience display',
+        tk.Label(body,text='Sound-pressure measurement\nRTA analysis and audio signal generator\nCompetition desk, saved results and exports\nDetachable audience display',
                  bg='#101822',fg='#e4edf5',font=('DejaVu Sans',10),justify='center').pack()
         self.close_button=ttk.Button(body,text='Close',command=self.destroy)
         self.close_button.pack(pady=(20,0))

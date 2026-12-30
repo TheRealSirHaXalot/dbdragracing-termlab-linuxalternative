@@ -96,7 +96,7 @@ On Ubuntu/Debian, install the application dependencies:
 
 ```sh
 sudo apt update
-sudo apt install git build-essential python3-tk python3-numpy dkms linux-headers-$(uname -r)
+sudo apt install git build-essential python3-tk python3-numpy alsa-utils dkms linux-headers-$(uname -r)
 git clone https://github.com/TheRealSirHaXalot/dbdragracing-termlab-linuxalternative.git ~/dbdrag-racing
 cd ~/dbdrag-racing
 make
@@ -135,6 +135,23 @@ To copy existing settings and saved results from a previous configuration direct
 
 The import preserves the source files and refuses to overwrite existing destination settings. Remove the previous desktop launcher manually. Before installing the renamed `dbdrag-racing-cb-das16` DKMS package, remove any earlier custom DKMS package for this same module; check `dkms status`. The kernel module name remains `cb_das16_cs`.
 
+## RTA and signal generator
+
+![RTA signal-generator controls with a synthetic input signal](docs/images/rta-generator.png)
+
+Open **Tools → RTA & signal generator** (**F5**) or **Setup / Generator** in the RTA workspace.
+
+- **Generator:** sine, square, triangle, rising/falling sawtooth and white noise. Choose the ALSA output device, left/right/both channels, frequency and digital peak level. Coarse range adjustment and a fine frequency control work independently of input capture. Output always starts **OFF**, defaults to **−40 dBFS**, and stops when the application closes.
+- **Input:** keep the front PCMCIA microphone inputs or select the computer’s soundcard input. PCMCIA supports the 44.1 / 48 / 50 kHz presets; soundcard input supports 44.1 / 48 kHz. Stereo input levels and clipping are monitored separately.
+- **Analysis:** choose 1024–65536 FFT samples, seven window functions, linear or logarithmic frequency axes, linear or dBFS amplitude, display decay and scope trigger edge/level. Show a spectrum and scope, or add the 30-band view. One selected channel remains visible at a time.
+- **Response:** store a measured 30-band reference, compare subsequent measurements, save/load the reference and export CSV. Input and FFT settings must match; quiet or unresolved bands remain unavailable. Comparison uses the measured levels before display decay.
+
+For a speaker-response test, connect the **PC line/headphone output to the sound system input** and capture the response with the RTA microphone. For an electrical loopback test, use a confirmed line-level input.
+
+**Output ON/OFF** controls the generator; **Start/Stop measurement** controls the analyzer. Changing the analyzer settings requires stopping measurement. Generator levels are digital levels, not calibrated connector voltages, and computer mixer settings affect the physical output.
+
+The spectrum-and-scope layout is useful with shorter FFTs for faster updates. Use a longer FFT for low-frequency band resolution. Stored-reference comparison is a level comparison, not a synchronized two-channel transfer-function measurement.
+
 ## Competition day
 
 1. Open **Competition desk** with **F6**. Enter the event, round, competitors, systems and classes.
@@ -158,11 +175,11 @@ Completed history currently retains up to **100 rounds** locally. Export results
 
 ## Project status
 
-**Available:** PCMCIA acquisition, two-channel SPL measurement, peak-frequency tracking, oscilloscope and spectrum views, RTA input analysis, competition control and audience displays.
+**Available:** PCMCIA acquisition, two-channel SPL measurement, peak-frequency tracking, oscilloscope and spectrum views, PCMCIA or soundcard RTA input, a six-waveform audio generator, stored-reference response comparison, competition control and audience displays.
 
-**In development:** audio-generator output, generator-driven response measurement and calibrated RTA scoring.
+**In development:** calibrated microphone SPL, RTA quality scoring and broader physical validation.
 
-RTA input levels are displayed in **dBFS**. Absolute calibration and broader hardware validation remain in progress. The software is not certified for official competition use; historical scoring presets do not establish compliance with current competition rules.
+RTA levels are displayed in **dBFS**, or as linear millivolts for PCMCIA inputs. Stored-reference differences use relative **dB**. Absolute calibration and broader hardware validation remain in progress. The software is not certified for official competition use; historical scoring presets do not establish compliance with current competition rules.
 
 ## Repository contents
 

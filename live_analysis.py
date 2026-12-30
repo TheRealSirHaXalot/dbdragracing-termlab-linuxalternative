@@ -26,11 +26,10 @@ def _replace(mailbox, value):
             return False
 
 
-def _worker(inbox, outbox, stopping, profile, pressure_processor):
+def _worker(inbox, outbox, stopping, profile, pressure_processor, window):
     from spectrum_analysis import Spectrum
     from plot_model import band_levels
     analyzer = Spectrum()
-    window = 'hann' if profile == 'rta' else 'rectangular'
     while not stopping.is_set():
         try:
             generation, block, submitted = inbox.get(timeout=.1)
@@ -58,12 +57,16 @@ class RollingAnalyzer:
     (block, analyses), or None. Every returned block has live_provisional=True.
     reset discards older generations, even if their FFT is still running.
     """
-    def __init__(self, profile='rta', pressure_processor=None):
+    def __init__(self, profile='rta', pressure_processor=None, rta_options=None):
         if profile not in ('pressure', 'rta'):
             raise ValueError('Unknown live analysis profile')
         self.profile = profile
-        self.window_size = 32768 if profile == 'rta' else 512
-        self.hop_size = 4096 if profile == 'rta' else 32
+        from rta_response import validate
+        options=validate(rta_options or {})
+        self.rta_options=options
+        self.window_size = options['fft_size'] if profile == 'rta' else 512
+        self.hop_size = max(256,self.window_size//8) if profile == 'rta' else 32
+        self.window = options['window'] if profile == 'rta' else 'rectangular'
         self._inbox = queue.Queue(maxsize=1)
         self._outbox = queue.Queue(maxsize=1)
         self._stopping = threading.Event()
@@ -74,7 +77,7 @@ class RollingAnalyzer:
         self._last_submission = None
         self._identity = None
         self._closed = False
-        self._worker = threading.Thread(target=_worker, args=(self._inbox, self._outbox, self._stopping, profile, pressure_processor), daemon=True)
+        self._worker = threading.Thread(target=_worker, args=(self._inbox, self._outbox, self._stopping, profile, pressure_processor, self.window), daemon=True)
         self._worker.start()
 
     def reset(self):
@@ -123,7 +126,7 @@ class RollingAnalyzer:
                      'channels': {channel: list(values) for channel, values in self._channels.items()},
                      'first_scan': self._expected_scan-self.window_size,
                      'live_provisional': True,
-                     'display_processing': {'window': 'hann' if self.profile == 'rta' else 'rectangular',
+                     'display_processing': {'window': self.window,
                                             'fft_samples_per_channel': self.window_size,
                                             'scope_samples_max': min(1024,self.window_size), 'scope_frames_provisional': True,
                                             'spectrum_provisional': True, 'response_measurement': False}}
