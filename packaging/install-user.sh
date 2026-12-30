@@ -30,6 +30,18 @@ make -C "$app_root"
 install -d -m 755 "$user_config_root/systemd/user" "$user_data_root/applications" "$user_config_root/dbdrag-racing"
 install -m 644 "$app_root/packaging/dbdrag-racing.service" "$user_config_root/systemd/user/dbdrag-racing.service"
 install -m 644 "$app_root/packaging/dbdrag-racing.desktop" "$user_data_root/applications/dbdrag-racing.desktop"
+for icon_size in 16 24 32 48 64 128 256 512; do
+    icon_directory="$user_data_root/icons/hicolor/${icon_size}x${icon_size}/apps"
+    install -d -m 755 "$icon_directory"
+    install -m 644 "$app_root/assets/icons/dbdrag-racing-${icon_size}.png" "$icon_directory/dbdrag-racing.png"
+done
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -f -t "$user_data_root/icons/hicolor" || true
+fi
+install -d -m 755 "$user_data_root/backgrounds/dbdrag-racing"
+for wallpaper in pulse velocity resonance; do
+    install -m 644 "$app_root/assets/wallpapers/$wallpaper.png" "$user_data_root/backgrounds/dbdrag-racing/$wallpaper.png"
+done
 if [ -n "$settings_source" ]; then
     for settings_file in sensors.json competition.json; do
         if [ -f "$settings_source/$settings_file" ]; then

@@ -4,6 +4,6 @@ Type=Application
 Name=DBdrag Racing
 Comment=SPL measurement and competition desk
 Exec=systemctl --user start dbdrag-racing.service
-Icon=applications-science
+Icon=dbdrag-racing
 Terminal=false
 Categories=Science;Education;

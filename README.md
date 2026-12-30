@@ -123,6 +123,8 @@ cd ~/dbdrag-racing
 
 This installer expects the checkout at `~/dbdrag-racing` and enables the user service for the graphical session. Without it, launch the app directly with `python3 dbdrag_racing.py`.
 
+The launcher uses a compact pulse emblem sized for standard desktop icons. Three optional logo wallpapers—[Pulse](assets/wallpapers/pulse.png), [Velocity](assets/wallpapers/velocity.png) and [Resonance](assets/wallpapers/resonance.png)—are installed in `~/.local/share/backgrounds/dbdrag-racing/`. Select one through your desktop's background settings. Installation keeps your current wallpaper.
+
 ### Updating an earlier installation
 
 Stop the running application and disable its previous user service before enabling the renamed `dbdrag-racing.service`. The application now uses `~/.config/dbdrag-racing` for sensor settings and competition history, and `~/.local/state/dbdrag-racing` for logs (or the corresponding XDG directories).
